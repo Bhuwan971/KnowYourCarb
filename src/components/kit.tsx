@@ -78,6 +78,12 @@ export function sourceOf(item: FoodItem) {
     return { label: 'Barcode', icon: Barcode, detail: item.sourceName ?? 'Product database' };
   if (item.nutritionBasis === 'label')
     return { label: 'Label', icon: Tag, detail: item.sourceName ?? 'Read from a nutrition label' };
+  if (item.nutritionBasis === 'reference' && item.dataset === 'extra')
+    return {
+      label: 'Reference',
+      icon: Tag,
+      detail: `Typical label values${item.referenceDescription ? ` · ${item.referenceDescription}` : ''}. Check your own package.`,
+    };
   if (item.nutritionBasis === 'reference')
     return {
       label: 'USDA',
@@ -108,7 +114,7 @@ export function RangeBar({
   max,
   value,
   scale,
-  tint = c.purple,
+  tint = c.pine,
 }: {
   min: number;
   max: number;
@@ -150,7 +156,7 @@ const kit = StyleSheet.create({
   rangeTrack: {
     height: 6,
     borderRadius: 3,
-    backgroundColor: c.lavender,
+    backgroundColor: c.surfaceAlt,
     overflow: 'visible',
     marginVertical: 5,
   },
@@ -163,6 +169,6 @@ const kit = StyleSheet.create({
     marginLeft: -8,
     borderRadius: 8,
     borderWidth: 3,
-    backgroundColor: c.white,
+    backgroundColor: c.surface,
   },
 });

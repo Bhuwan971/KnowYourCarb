@@ -15,7 +15,7 @@ import {
   uid,
 } from '../../lib/model';
 import { analysisUrl, searchFoods } from '../../lib/analysis';
-import { colors as c, fonts as f, radius, shadow } from '../../lib/theme';
+import { colors as c, fonts as f, noOutline, radius, shadow } from '../../lib/theme';
 import { IconButton, Type } from '../ui';
 import { PressableScale } from '../PressableScale';
 
@@ -39,7 +39,7 @@ function Row({
       hoverStyle={{ backgroundColor: c.surfaceAlt }}
     >
       <View style={s.rowIcon}>
-        <Icon size={15} color={c.purpleDeep} strokeWidth={2.2} />
+        <Icon size={15} color={c.pine} strokeWidth={2.2} />
       </View>
       <View style={{ flex: 1 }}>
         <Type numberOfLines={2} style={{ fontFamily: f.medium, fontSize: 14, lineHeight: 19 }}>
@@ -128,7 +128,7 @@ export function AddFood({
           returnKeyType="search"
           style={s.input}
         />
-        {loading && <ActivityIndicator size="small" color={c.purple} />}
+        {loading && <ActivityIndicator size="small" color={c.pine} />}
         <IconButton
           label="Close food search"
           icon={X}
@@ -156,7 +156,7 @@ export function AddFood({
       {!!foods.length && (
         <View style={s.section}>
           <Type kind="eyebrow" style={s.sectionTitle}>
-            USDA FoodData Central
+            Food database
           </Type>
           {foods.map((food) => {
             const portion = defaultPortion(food);
@@ -214,7 +214,7 @@ const s = StyleSheet.create({
     gap: 12,
     padding: 12,
     borderRadius: radius.lg,
-    backgroundColor: c.white,
+    backgroundColor: c.surface,
     ...shadow.card,
   },
   search: {
@@ -226,7 +226,15 @@ const s = StyleSheet.create({
     borderRadius: radius.pill,
     backgroundColor: c.surfaceAlt,
   },
-  input: { flex: 1, height: 48, fontFamily: f.medium, fontSize: 15, color: c.ink },
+  input: {
+    flex: 1,
+    minWidth: 0,
+    height: 48,
+    fontFamily: f.medium,
+    fontSize: 15,
+    color: c.ink,
+    ...noOutline,
+  },
   section: { gap: 2 },
   sectionTitle: {
     fontSize: 10,
@@ -247,7 +255,7 @@ const s = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: c.lavender,
+    backgroundColor: c.sage,
     alignItems: 'center',
     justifyContent: 'center',
   },

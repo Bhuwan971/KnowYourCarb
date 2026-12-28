@@ -19,6 +19,12 @@ export type Analysis = {
   items: FoodItem[];
   uncertainty: string;
   grounding?: { matched: number; total: number };
+  // 'local' means the service matched the words to USDA foods itself, with no AI model.
+  engine: 'ai' | 'local';
+  // Phrases the local engine did not recognise, and so did not count.
+  unmatched: string[];
+  // An AI estimate was expected, but the local engine answered because the AI did not.
+  aiFailed: boolean;
 };
 export type ScanInput = { photo: string; hint?: string } | { text: string; hint?: string };
 
@@ -29,12 +35,19 @@ export const analyzePhoto = (uri: string, signal: AbortSignal, hint?: string) =>
   analyzeMeal({ photo: uri, hint }, signal);
 
 const notConnected =
-  'Photo estimates aren’t connected yet. You can still add carbs from a label and save your snap.';
+  'The carb service isn’t connected yet. You can still add carbs from a label and save your snap.';
 const finite = (value: unknown, min: number, max: number): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
 const validRange = (range: unknown, value: number, max: number) => {
   const r = range as { min?: unknown; max?: unknown } | null | undefined;
-  return !!r && finite(r.min, 0, max) && finite(r.max, 0, max) && r.min <= value && r.max >= value;
+  // A NaN value asks only for a well-formed range.
+  return (
+    !!r &&
+    finite(r.min, 0, max) &&
+    finite(r.max, 0, max) &&
+    r.min <= r.max &&
+    (Number.isNaN(value) || (r.min <= value && r.max >= value))
+  );
 };
 const confidences: Confidence[] = ['high', 'medium', 'low'];
 
@@ -84,7 +97,14 @@ function cleanItem(i: Record<string, unknown>): Alternative | null {
     referenceDescription:
       typeof i.referenceDescription === 'string' ? i.referenceDescription : undefined,
     fdcId: typeof i.fdcId === 'number' ? i.fdcId : undefined,
-    dataset: i.dataset === 'fndds' || i.dataset === 'sr' ? i.dataset : undefined,
+    dataset:
+      i.dataset === 'fndds' || i.dataset === 'sr' || i.dataset === 'extra' ? i.dataset : undefined,
+    sizing: typeof i.sizing === 'string' && i.sizing.trim() ? i.sizing.slice(0, 200) : undefined,
+    caution:
+      typeof i.caution === 'string' && i.caution.trim() ? i.caution.slice(0, 240) : undefined,
+    carbsPer100gRange: validRange(i.carbsPer100gRange, NaN, 100)
+      ? (i.carbsPer100gRange as FoodItem['carbsPer100gRange'])
+      : undefined,
     nutritionPer100g: per100g as FoodItem['nutritionPer100g'],
     portions: cleanPortions(i.portions),
     confidence: confidences.includes(i.confidence as Confidence)
@@ -94,7 +114,7 @@ function cleanItem(i: Record<string, unknown>): Alternative | null {
       ? (i.visibility as FoodItem['visibility'])
       : undefined,
     checks: Array.isArray(i.checks)
-      ? i.checks.filter((c): c is string => typeof c === 'string').slice(0, 4)
+      ? i.checks.filter((c): c is string => typeof c === 'string').slice(0, 6)
       : undefined,
   };
 }
@@ -168,6 +188,14 @@ async function requestAnalysis(input: ScanInput, signal: AbortSignal): Promise<A
     uncertainty: data.uncertainty,
     items,
     grounding: data.grounding,
+    engine: data.engine === 'local' ? 'local' : 'ai',
+    unmatched: Array.isArray(data.unmatched)
+      ? data.unmatched
+          .filter((phrase: unknown): phrase is string => typeof phrase === 'string')
+          .slice(0, 12)
+          .map((phrase: string) => phrase.slice(0, 80))
+      : [],
+    aiFailed: data.aiFailed === true,
   };
 }
 

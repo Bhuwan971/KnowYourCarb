@@ -10,7 +10,13 @@ import { Chips, identityOptions } from './FoodCard';
 export type Question = { item: FoodItem; kind: 'identity' | 'portion' };
 
 // Ask about what moves the carb total most: identity (diet vs regular) beats amount.
-export function nextQuestion(items: FoodItem[], asked: Set<string>): Question | null {
+// `amountStated` marks foods whose amount the person gave themselves: asking them how much
+// they had would be asking twice.
+export function nextQuestion(
+  items: FoodItem[],
+  asked: Set<string>,
+  amountStated: (item: FoodItem) => boolean = () => false,
+): Question | null {
   const width = (item: FoodItem) =>
     item.carbsRange ? (item.carbsRange.max - item.carbsRange.min) * item.servings : 0;
   const swing = (item: FoodItem) =>
@@ -24,6 +30,7 @@ export function nextQuestion(items: FoodItem[], asked: Set<string>): Question | 
       item.confidence &&
       item.confidence !== 'high' &&
       width(item) >= 6 &&
+      !amountStated(item) &&
       !asked.has(`${item.id}:portion`) &&
       portionChoices(item).length
     )
@@ -50,6 +57,11 @@ export function QuickCheck({
   const { item, kind } = question;
   const key = `${item.id}:${kind}`;
   const choices = kind === 'portion' ? portionChoices(item) : [];
+  // "How many pancakes?" when the choices count them; "How much rice?" for cups and grams.
+  const countable =
+    /[^s]s$/i.test(item.name.trim()) &&
+    !!choices[0] &&
+    !/\b(cups?|g|ml|oz|tbsp|tsp|tablespoons?|teaspoons?)\b/i.test(choices[0].label);
   return (
     <View key={key} style={s.card}>
       <View style={s.header}>
@@ -66,7 +78,9 @@ export function QuickCheck({
         </PressableScale>
       </View>
       <Type style={s.title}>
-        {kind === 'identity' ? 'Which one is it?' : `How much ${item.name.toLowerCase()}?`}
+        {kind === 'identity'
+          ? 'Which one is it?'
+          : `${countable ? 'How many' : 'How much'} ${item.name.toLowerCase()}?`}
       </Type>
       <Type kind="small" style={{ marginTop: -6, color: c.inkSoft }}>
         {kind === 'identity'
@@ -109,7 +123,7 @@ const s = StyleSheet.create({
     gap: 12,
     padding: 18,
     borderRadius: radius.lg,
-    backgroundColor: c.lavender,
+    backgroundColor: c.sage,
     overflow: 'hidden',
   },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
@@ -118,7 +132,7 @@ const s = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
   },
-  badgeText: { fontSize: 12, fontFamily: f.bold, color: c.purpleDeep },
-  skip: { fontSize: 13, color: c.purpleDeep, fontFamily: f.bold, padding: 4 },
-  title: { fontFamily: f.displayBold, fontSize: 20, lineHeight: 25, letterSpacing: -0.5 },
+  badgeText: { fontFamily: f.mono, fontSize: 10.5, letterSpacing: 1, color: c.pine },
+  skip: { fontSize: 13, color: c.pine, fontFamily: f.bold, padding: 4 },
+  title: { fontFamily: f.display, fontSize: 24, lineHeight: 28, letterSpacing: -0.3 },
 });

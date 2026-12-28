@@ -4,7 +4,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useApp } from '../../state/AppProvider';
 import { MealEditor } from '../../components/MealEditor';
 import { Button, Type } from '../../components/ui';
-import { Mascot } from '../../components/Mascot';
+import { Wordmark } from '../../components/Shell';
 import { colors as c } from '../../lib/theme';
 
 export default function MemoryScreen() {
@@ -23,13 +23,13 @@ export default function MemoryScreen() {
           backgroundColor: c.bg,
         }}
       >
-        <Mascot size={96} />
+        <Wordmark size={40} />
         <Type kind="title" style={{ textAlign: 'center', marginTop: 8 }}>
-          This memory wandered off.
+          This meal isn’t in your journal.
         </Type>
         <Button
-          label="Back to memories"
-          onPress={() => router.replace('/memories')}
+          label="Back to the journal"
+          onPress={() => router.replace('/journal')}
           style={{ marginTop: 10 }}
         />
       </View>

@@ -37,7 +37,7 @@ export function MealHero({ meal }: { meal: Meal }) {
         <Type style={s.totalUnit}> g</Type>
       </View>
       {range && range.max - range.min >= 1 && Number.isFinite(total) && (
-        <View style={{ gap: 2, minWidth: 150 }}>
+        <View style={{ gap: 2, minWidth: 200 }}>
           <RangeBar min={range.min} max={range.max} value={total} scale={range.max * 1.15} />
           <Type kind="caption" style={{ fontSize: 11 }}>
             likely {range.min}–{range.max} g
@@ -134,9 +134,14 @@ function HowWeKnow({
           ))}
           {meal.uncertainty && <Type kind="caption">{meal.uncertainty}</Type>}
           <Type kind="caption">
-            Nutrition for matched foods comes from USDA FoodData Central; the amount is still read
-            from your photo, so ranges are assumptions, not measured accuracy. Sugar and fiber are
-            included in total carbs. — means unknown.
+            Nutrition for matched foods comes from USDA FoodData Central.{' '}
+            {meal.photo
+              ? 'The amount is still read from your photo'
+              : meal.engine === 'local'
+                ? 'Amounts you didn’t state are typical servings'
+                : 'The amount is still an estimate'}
+            , so ranges are assumptions, not measured accuracy. Sugar and fiber are included in
+            total carbs. — means unknown.
           </Type>
           <View style={s.nutrients}>
             {nutrientFields
@@ -163,18 +168,18 @@ const s = StyleSheet.create({
   photo: {
     borderRadius: radius.xl,
     overflow: 'hidden',
-    backgroundColor: c.lavender,
+    backgroundColor: c.sage,
   },
   sticker: {
     paddingVertical: 8,
     gap: 2,
     alignSelf: 'flex-start',
   },
-  total: { fontFamily: f.displayBold, fontSize: 42, lineHeight: 48, letterSpacing: -2 },
-  totalUnit: { fontFamily: f.display, fontSize: 20, color: c.muted },
+  total: { fontFamily: f.display, fontSize: 84, lineHeight: 84, letterSpacing: -2.4 },
+  totalUnit: { fontFamily: f.display, fontSize: 32, color: c.muted },
   macros: { flexDirection: 'row', overflow: 'hidden' },
-  macro: { flex: 1, paddingVertical: 14, paddingHorizontal: 10, gap: 2 },
-  macroValue: { fontFamily: f.displayBold, fontSize: 18, lineHeight: 23, letterSpacing: -0.4 },
+  macro: { flex: 1, paddingVertical: 14, paddingHorizontal: 14, gap: 2 },
+  macroValue: { fontFamily: f.display, fontSize: 24, lineHeight: 28, letterSpacing: -0.2 },
   howHead: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 32 },
   nutrients: { gap: 2, backgroundColor: c.surfaceAlt, borderRadius: radius.md, padding: 12 },
   nutrient: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 },

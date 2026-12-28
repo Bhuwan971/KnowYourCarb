@@ -205,10 +205,10 @@ export default function CaptureScreen() {
             </Type>
             <Button
               label={
-                permission?.canAskAgain === false ? 'Open camera settings' : 'Let’s open the camera'
+                permission?.canAskAgain === false ? 'Open camera settings' : 'Turn on the camera'
               }
               icon={Camera}
-              variant="primary"
+              variant="lime"
               onPress={() => {
                 if (permission?.canAskAgain === false) {
                   if (Platform.OS === 'web')
@@ -263,7 +263,7 @@ export default function CaptureScreen() {
           />
           <Button
             label="Look up"
-            variant="primary"
+            variant="lime"
             onPress={() => void lookup(typedCode)}
             disabled={typedCode.length < 8 || !!lookingUp}
             busy={!!lookingUp}
@@ -334,7 +334,13 @@ const s = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 10,
   },
-  title: { color: c.white, fontFamily: f.displayBold, fontSize: 19, letterSpacing: -0.4 },
+  title: {
+    color: c.white,
+    fontFamily: f.mono,
+    fontSize: 11.5,
+    letterSpacing: 1.1,
+    textTransform: 'uppercase',
+  },
   camera: {
     flex: 1,
     marginHorizontal: 12,

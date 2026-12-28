@@ -1,19 +1,22 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import '../safe-area.css';
-import { Stack } from 'expo-router';
+import { router, Stack, usePathname } from 'expo-router';
 import { ActivityIndicator, Platform, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { FadeInDown, FadeOutDown } from 'react-native-reanimated';
 import { useFonts } from 'expo-font';
-import { DMSans_400Regular } from '@expo-google-fonts/dm-sans/400Regular';
-import { DMSans_500Medium } from '@expo-google-fonts/dm-sans/500Medium';
-import { DMSans_700Bold } from '@expo-google-fonts/dm-sans/700Bold';
-import { SpaceGrotesk_500Medium } from '@expo-google-fonts/space-grotesk/500Medium';
-import { SpaceGrotesk_700Bold } from '@expo-google-fonts/space-grotesk/700Bold';
+import { Geist_400Regular } from '@expo-google-fonts/geist/400Regular';
+import { Geist_500Medium } from '@expo-google-fonts/geist/500Medium';
+import { Geist_600SemiBold } from '@expo-google-fonts/geist/600SemiBold';
+import { Geist_700Bold } from '@expo-google-fonts/geist/700Bold';
+import { GeistMono_400Regular } from '@expo-google-fonts/geist-mono/400Regular';
+import { GeistMono_500Medium } from '@expo-google-fonts/geist-mono/500Medium';
+import { InstrumentSerif_400Regular } from '@expo-google-fonts/instrument-serif/400Regular';
+import { InstrumentSerif_400Regular_Italic } from '@expo-google-fonts/instrument-serif/400Regular_Italic';
 import { AppProvider, useApp } from '../state/AppProvider';
 import { colors as c, radius, shadow } from '../lib/theme';
-import { LogoMark } from '../components/Mascot';
+import { Wordmark } from '../components/Shell';
 import { Button, Type } from '../components/ui';
 
 function Toast() {
@@ -70,18 +73,24 @@ function Centered({ children }: { children: React.ReactNode }) {
 }
 
 function Routes() {
-  const { ready, storageError, retry } = useApp();
+  const { ready, storageError, retry, settings } = useApp();
+  const pathname = usePathname();
+  // Setup comes first wherever the app is opened, not only on the home screen.
+  const needsSetup = ready && !storageError && !settings.onboarded && pathname !== '/onboarding';
+  useEffect(() => {
+    if (needsSetup) router.replace('/onboarding');
+  }, [needsSetup]);
   if (!ready)
     return (
       <Centered>
-        <LogoMark size={64} />
-        <ActivityIndicator color={c.purple} />
+        <Wordmark size={44} />
+        <ActivityIndicator color={c.pine} />
       </Centered>
     );
   if (storageError)
     return (
       <Centered>
-        <LogoMark size={64} />
+        <Wordmark size={44} />
         <Type style={{ textAlign: 'center', maxWidth: 320 }}>{storageError}</Type>
         <Button label="Retry opening journal" onPress={retry} />
       </Centered>
@@ -94,6 +103,10 @@ function Routes() {
         <Stack.Screen name="describe" options={{ animation: 'slide_from_bottom' }} />
         <Stack.Screen name="review" options={{ animation: 'fade' }} />
         <Stack.Screen name="memory/[id]" options={{ animation: 'slide_from_right' }} />
+        <Stack.Screen name="glucose" options={{ animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="insulin" options={{ animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="onboarding" options={{ animation: 'fade' }} />
+        <Stack.Screen name="report" options={{ animation: 'slide_from_right' }} />
       </Stack>
       <Toast />
     </>
@@ -104,11 +117,14 @@ const InsetsProvider = Platform.OS === 'web' ? React.Fragment : SafeAreaProvider
 
 export default function RootLayout() {
   const [loaded, error] = useFonts({
-    DMSans_400Regular,
-    DMSans_500Medium,
-    DMSans_700Bold,
-    SpaceGrotesk_500Medium,
-    SpaceGrotesk_700Bold,
+    Geist_400Regular,
+    Geist_500Medium,
+    Geist_600SemiBold,
+    Geist_700Bold,
+    GeistMono_400Regular,
+    GeistMono_500Medium,
+    InstrumentSerif_400Regular,
+    InstrumentSerif_400Regular_Italic,
   });
   return (
     <InsetsProvider>
@@ -118,8 +134,12 @@ export default function RootLayout() {
           <Routes />
         </AppProvider>
       ) : (
+        // The wordmark needs its typeface: until the fonts arrive, show only the signal dot.
         <Centered>
-          <LogoMark size={64} />
+          <View
+            style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: c.lime }}
+            accessibilityLabel="Loading Carbsy"
+          />
         </Centered>
       )}
     </InsetsProvider>
