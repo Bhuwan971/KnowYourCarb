@@ -1,21 +1,27 @@
-import { FoodItem, Portion, round, withHouseholdPortion, withPortionWeight } from './model';
+import type { FoodItem, Portion } from './model.ts';
+import { round, withHouseholdPortion, withPortionWeight } from './model.ts';
 
 export type PortionChoice = { key: string; label: string; grams: number; apply: () => FoodItem };
 
 const fractions: Record<string, string> = { '0.25': '¼', '0.5': '½', '0.75': '¾' };
 export function quantityText(quantity: number) {
   const whole = Math.floor(quantity);
-  const part = fractions[String(round(quantity - whole))];
+  // Looked up at two decimals: one decimal would turn ¼ into 0.3 and never find it.
+  const part = fractions[String(Math.round((quantity - whole) * 100) / 100)];
   if (part) return whole ? `${whole}${part}` : part;
   return String(round(quantity));
 }
+const pluralWord = (word: string) => (/(ch|sh|s|x)$/i.test(word) ? `${word}es` : `${word}s`);
 // "1 cup, chopped" → "cups, chopped"; labels with numbers or punctuation are left alone.
 function plural(unit: string) {
+  // "medium pancake" → "medium pancakes": the noun after a size word takes the plural.
+  const sized = unit.match(/^(medium|small|large|regular|thin|thick|mini|miniature) ([a-z]+)$/i);
+  if (sized) return /s$/i.test(sized[2]) ? unit : `${sized[1]} ${pluralWord(sized[2])}`;
   const [word, ...rest] = unit.split(/(?=[\s,(])/);
   const fixed = ['medium', 'small', 'large', 'fl', 'oz', 'g', 'ml', 'tbsp', 'tsp', 'lb', 'kg'];
   if (!/^[a-z]+$/i.test(word) || /s$/i.test(word) || fixed.includes(word.toLowerCase()))
     return unit;
-  return [word.endsWith('ch') || word.endsWith('sh') ? `${word}es` : `${word}s`, ...rest].join('');
+  return [pluralWord(word), ...rest].join('');
 }
 function unitOf(label: string) {
   const match = label.match(/^1\s+(.+)$/);

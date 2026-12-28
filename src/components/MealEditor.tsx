@@ -13,13 +13,17 @@ import { router } from 'expo-router';
 import {
   ArrowLeft,
   ChevronDown,
+  Flame,
+  History,
   Plus,
   Repeat2,
   Save,
   ScanLine,
   Trash2,
+  TriangleAlert,
   Wand2,
   X,
+  Zap,
 } from 'lucide-react-native';
 import {
   FoodItem,
@@ -29,13 +33,17 @@ import {
   round,
   mealSourceLabel,
   sourceLabel,
+  titleFromItems,
   totalCarbs,
+  tracksGlucose,
   uid,
   validateMeal,
 } from '../lib/model';
+import { describeImpact, lastTime, mealImpact, mealPace } from '../lib/insights';
+import { formatGlucose, unitLabel } from '../lib/glucose';
 import { analyzeMeal, analysisUrl, ScanInput, scanTimeoutMs } from '../lib/analysis';
-import { colors as c, fonts as f, radius, shadow } from '../lib/theme';
-import { Button, Card, Chip, Field, IconButton, Type } from './ui';
+import { colors as c, fonts as f, noOutline, radius, shadow } from '../lib/theme';
+import { Button, Card, Chip, Choice, Field, IconButton, Type } from './ui';
 import { PressableScale } from './PressableScale';
 import { NumberValue } from './kit';
 import { Scanner } from './Scanner';
@@ -43,6 +51,8 @@ import { FoodCard } from './meal/FoodCard';
 import { MealHero } from './meal/MealHero';
 import { nextQuestion, QuickCheck } from './meal/QuickCheck';
 import { AddFood } from './meal/AddFood';
+import { DoseCard, mealExtras } from './meal/DoseCard';
+import { resolveWhen, When, whenReady, WhenPicker } from './WhenPicker';
 import { useApp } from '../state/AppProvider';
 
 const scanInput = (meal: Meal, hint?: string): ScanInput | null =>
@@ -54,29 +64,6 @@ const scanInput = (meal: Meal, hint?: string): ScanInput | null =>
 const wantsScan = (meal: Meal, existing: boolean) =>
   !existing && !!analysisUrl && meal.source === 'manual' && !!scanInput(meal);
 
-function Pill({
-  label,
-  selected,
-  onPress,
-}: {
-  label: string;
-  selected: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <PressableScale
-      accessibilityRole="button"
-      accessibilityState={{ selected }}
-      onPress={onPress}
-      style={[s.pill, selected && s.pillActive]}
-    >
-      <Type style={{ fontSize: 13, fontFamily: f.bold, color: selected ? c.white : c.inkSoft }}>
-        {label}
-      </Type>
-    </PressableScale>
-  );
-}
-
 export function MealEditor({ initial, existing = false }: { initial: Meal; existing?: boolean }) {
   const [meal, setMeal] = useState<Meal>({
     ...initial,
@@ -86,21 +73,29 @@ export function MealEditor({ initial, existing = false }: { initial: Meal; exist
   const [saving, setSaving] = useState(false);
   // Nothing will fill this in automatically: open the fields for typing right away.
   const typing = !existing && initial.source === 'manual' && !wantsScan(initial, existing);
-  const [details, setDetails] = useState(typing);
-  const [expanded, setExpanded] = useState<string | null>(
-    typing ? (initial.items[0]?.id ?? null) : null,
-  );
-  const [adding, setAdding] = useState(false);
+  const [details, setDetails] = useState(false);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  // A meal typed in by hand starts on the food search, not on an empty form.
+  const [adding, setAdding] = useState(typing);
   const [asked, setAsked] = useState<Set<string>>(new Set());
   const [answered, setAnswered] = useState(0);
   const [hint, setHint] = useState('');
   const [refining, setRefining] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
+  const [aiFailed, setAiFailed] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const abort = useRef<AbortController | null>(null);
   const mounted = useRef(true);
-  const { meals, saveMeal, deleteMeal, setDraft, notify, tap } = useApp();
+  const { meals, readings, doses, settings, saveMeal, deleteMeal, setDraft, notify, tap } =
+    useApp();
+  const tracking = tracksGlucose(settings);
+  const unit = settings.diabetes.unit;
+  const [when, setWhen] = useState<When>(
+    existing ? { mode: 'at', at: Date.parse(initial.createdAt) } : { mode: 'ago', minutes: 0 },
+  );
+  const [glucoseText, setGlucoseText] = useState('');
+  const [doseText, setDoseText] = useState('');
   const insets = useSafeAreaInsets();
   const split = useWindowDimensions().width >= 900;
   const firstId = initial.items[0]?.id ?? null;
@@ -115,7 +110,16 @@ export function MealEditor({ initial, existing = false }: { initial: Meal; exist
       try {
         const result = await analyzeMeal(input, controller.signal);
         if (mounted.current && !controller.signal.aborted && abort.current === controller) {
-          setMeal((m) => ({ ...m, ...result, source: 'ai' }));
+          setMeal((m) => ({
+            ...m,
+            title: result.title,
+            items: result.items,
+            uncertainty: result.uncertainty,
+            engine: result.engine,
+            unmatched: result.unmatched.length ? result.unmatched : undefined,
+            source: 'ai',
+          }));
+          setAiFailed(result.aiFailed);
           setAsked(new Set());
           setAnswered(0);
           setExpanded(null);
@@ -175,28 +179,44 @@ export function MealEditor({ initial, existing = false }: { initial: Meal; exist
     if (router.canGoBack()) router.back();
     else router.replace('/');
   };
+  // An unnamed meal is named after its foods when it is saved.
+  const named = meal.title.trim() ? meal : { ...meal, title: titleFromItems(meal.items) };
+  const blankStart =
+    meal.items.length === 1 && !meal.items[0].name.trim() && !Number.isFinite(meal.items[0].carbs);
   const save = async () => {
     if (saving) return;
-    const problem = validateMeal(meal);
+    if (!whenReady(when)) {
+      setError('Check the time under “When you ate”.');
+      return;
+    }
+    const problem = validateMeal(named);
     if (problem) {
       setError(problem);
+      return;
+    }
+    // "Now" means the moment of saving, not the moment the photo was taken.
+    const timed = { ...named, createdAt: new Date(resolveWhen(when)).toISOString() };
+    const extras = tracking && !existing ? mealExtras(timed, glucoseText, doseText, unit) : {};
+    if (typeof extras === 'string') {
+      setError(extras);
       return;
     }
     setSaving(true);
     setError(null);
     try {
-      await saveMeal(meal);
+      await saveMeal(timed, extras);
       setDraft(null);
       notify(
         existing
           ? 'Changes saved.'
           : meal.source === 'sample'
             ? 'Sample saved. Excluded from totals.'
-            : `${round(totalCarbs(meal.items))} g carbs saved.`,
+            : `${round(totalCarbs(meal.items))} g carbs saved${extras.dose ? ` with ${extras.dose.units} u` : ''}.`,
       );
-      router.replace('/memories');
+      if (existing && router.canGoBack()) router.back();
+      else router.replace('/');
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Couldn’t save this memory. Please try again.');
+      setError(e instanceof Error ? e.message : 'Couldn’t save this meal. Please try again.');
     } finally {
       if (mounted.current) setSaving(false);
     }
@@ -206,9 +226,10 @@ export function MealEditor({ initial, existing = false }: { initial: Meal; exist
     try {
       await deleteMeal(meal.id);
       notify('Meal removed.');
-      router.replace('/memories');
+      if (router.canGoBack()) router.back();
+      else router.replace('/journal');
     } catch {
-      setError('Couldn’t remove this memory. Please try again.');
+      setError('Couldn’t remove this meal. Please try again.');
     } finally {
       if (mounted.current) setSaving(false);
     }
@@ -227,12 +248,129 @@ export function MealEditor({ initial, existing = false }: { initial: Meal; exist
     router.push('/review');
   };
   const total = totalCarbs(meal.items);
-  const problem = validateMeal(meal);
-  const question = nextQuestion(meal.items, asked);
+  const problem = !existing && blankStart ? 'Add a food to see its carbs.' : validateMeal(named);
+  // A typed description with a stated amount ("150 g paneer") comes back marked clear.
+  const question = nextQuestion(
+    meal.items,
+    asked,
+    (item) => meal.engine === 'local' && item.visibility === 'clear',
+  );
+  const described = !!meal.prompt && !(meal.photo && !meal.photo.startsWith('sample:'));
+  const refineLabel =
+    meal.source !== 'ai'
+      ? 'Retry scan'
+      : described
+        ? 'Not quite right? Edit the description'
+        : 'Not quite right? Rescan with a note';
   const markAsked = (key: string) => setAsked((current) => new Set(current).add(key));
   const canRescan = !!analysisUrl && meal.source !== 'sample' && !!scanInput(meal);
+  const hasCarbs = Number.isFinite(total) && meal.items.length > 0;
+  const previous = tracking && hasCarbs ? lastTime(meal, meals, readings, doses) : null;
+  const impact = tracking && existing ? mealImpact(meal, readings, doses) : null;
+  const pace = hasCarbs ? mealPace(meal) : null;
+  const insight = (
+    <>
+      {tracking && !existing && hasCarbs && meal.source !== 'sample' && (
+        <DoseCard
+          meal={meal}
+          glucoseText={glucoseText}
+          onGlucose={setGlucoseText}
+          doseText={doseText}
+          onDose={setDoseText}
+          when={when}
+          onMealType={(mealType) => patch({ mealType })}
+        />
+      )}
+      {impact && (impact.before || impact.after || impact.units) && (
+        <Card padding={16} style={{ gap: 10 }}>
+          <Type kind="eyebrow">What it did</Type>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 20 }}>
+            {[
+              {
+                label: 'Before',
+                value: impact.before ? formatGlucose(impact.before.mgdl, unit) : '—',
+              },
+              {
+                label: 'About 2 h after',
+                value: impact.after ? formatGlucose(impact.after.mgdl, unit) : '—',
+              },
+              {
+                label: 'Highest in 4 h',
+                value: impact.peak ? formatGlucose(impact.peak.mgdl, unit) : '—',
+              },
+              { label: 'Insulin', value: impact.units ? `${impact.units} u` : '—' },
+            ].map((stat) => (
+              <View key={stat.label} style={{ gap: 2 }}>
+                <Type kind="caption">{stat.label}</Type>
+                <Type style={s.stat}>{stat.value}</Type>
+              </View>
+            ))}
+          </View>
+          <Type kind="caption">
+            Glucose in {unitLabel(unit)}.{' '}
+            {impact.rise === null
+              ? 'Log a reading before and about two hours after a meal to see its effect.'
+              : ''}
+          </Type>
+        </Card>
+      )}
+      {previous && (
+        <View style={s.hint}>
+          <History size={17} color={c.moss} strokeWidth={2} style={{ marginTop: 2 }} />
+          <View style={{ flex: 1, gap: 2 }}>
+            <Type kind="subheading">
+              Last time,{' '}
+              {new Date(previous.meal.createdAt).toLocaleDateString([], {
+                weekday: 'short',
+                month: 'short',
+                day: 'numeric',
+              })}
+            </Type>
+            <Type style={s.hintBody}>
+              {Math.round(previous.carbs)} g carbs: {describeImpact(previous, unit)}
+            </Type>
+          </View>
+        </View>
+      )}
+      {tracking && pace && (
+        <View style={s.hint}>
+          {pace.kind === 'slow' ? (
+            <Flame size={17} color={c.high} strokeWidth={2} style={{ marginTop: 2 }} />
+          ) : (
+            <Zap size={17} color={c.high} strokeWidth={2} style={{ marginTop: 2 }} />
+          )}
+          <View style={{ flex: 1, gap: 2 }}>
+            <Type kind="subheading">{pace.title}</Type>
+            <Type style={s.hintBody}>{pace.body}</Type>
+          </View>
+        </View>
+      )}
+    </>
+  );
   const results = (
     <View style={{ gap: 14 }}>
+      {!scanning && !existing && !!meal.unmatched?.length && (
+        <View style={s.missed} accessibilityRole="alert">
+          <TriangleAlert size={18} color={c.butterInk} strokeWidth={2.2} />
+          <View style={{ flex: 1, gap: 3 }}>
+            <Type style={s.missedTitle}>
+              Not counted: {meal.unmatched.map((phrase) => `“${phrase}”`).join(', ')}
+            </Type>
+            <Type style={s.missedBody}>
+              Carbsy didn’t recognise {meal.unmatched.length === 1 ? 'this' : 'these'}, so the total
+              leaves {meal.unmatched.length === 1 ? 'it' : 'them'} out. Add{' '}
+              {meal.unmatched.length === 1 ? 'it' : 'them'} below if{' '}
+              {meal.unmatched.length === 1 ? 'it has' : 'they have'} carbs.
+            </Type>
+          </View>
+        </View>
+      )}
+      {!scanning && aiFailed && (
+        <Type kind="small">
+          The AI estimate wasn’t available, so these foods were matched by name to USDA records
+          instead. Check the amounts.
+        </Type>
+      )}
       {!scanning && (meal.source === 'ai' || meal.source === 'sample' || existing) && (
         <QuickCheck
           question={question}
@@ -248,15 +386,17 @@ export function MealEditor({ initial, existing = false }: { initial: Meal; exist
       )}
       <View style={s.sectionRow}>
         <Type kind="heading">
-          {meal.items.length} {meal.items.length === 1 ? 'food' : 'foods'}
+          {adding && blankStart
+            ? 'What did you have?'
+            : `${meal.items.length} ${meal.items.length === 1 ? 'food' : 'foods'}`}
         </Type>
-        {meal.title ? (
+        {named.title ? (
           <Type kind="caption" numberOfLines={1} style={{ flexShrink: 1 }}>
-            {meal.title}
+            {named.title}
           </Type>
         ) : null}
       </View>
-      {meal.items.map((item, index) => (
+      {(adding && blankStart ? [] : meal.items).map((item, index) => (
         <View key={item.id}>
           <FoodCard
             item={item}
@@ -275,7 +415,11 @@ export function MealEditor({ initial, existing = false }: { initial: Meal; exist
       {adding ? (
         <AddFood
           meals={meals}
-          onClose={() => setAdding(false)}
+          onClose={() => {
+            setAdding(false);
+            // Closing the search on an empty meal leaves the blank row open for typing.
+            if (blankStart) setExpanded(meal.items[0].id);
+          }}
           onAdd={(item, expand) => {
             tap();
             setMeal((m) => ({
@@ -296,40 +440,53 @@ export function MealEditor({ initial, existing = false }: { initial: Meal; exist
             setAdding(true);
           }}
           style={s.add}
-          hoverStyle={{ backgroundColor: c.lavenderDeep }}
+          hoverStyle={{ backgroundColor: c.sageDeep }}
         >
           <View style={s.addIcon}>
             <Plus size={16} color={c.white} strokeWidth={2.6} />
           </View>
           <View style={{ flex: 1 }}>
-            <Type style={{ fontFamily: f.bold, fontSize: 14, color: c.purpleDeep }}>
-              Add a food
-            </Type>
+            <Type style={{ fontFamily: f.bold, fontSize: 14, color: c.pine }}>Add a food</Type>
           </View>
         </PressableScale>
       )}
       {canRescan &&
         (refining ? (
           <Card padding={16} style={{ gap: 10 }}>
-            <Type kind="label">Tell Carbsy what it missed</Type>
+            <Type kind="label">
+              {described ? 'What did you have?' : 'Tell Carbsy what it missed'}
+            </Type>
             <TextInput
-              accessibilityLabel="Note for the rescan"
-              placeholder="e.g. brown rice, about half eaten, diet soda"
+              accessibilityLabel={described ? 'Meal description' : 'Note for the rescan'}
+              placeholder={
+                described
+                  ? 'e.g. 2 slices of toast with butter and a banana'
+                  : 'e.g. brown rice, about half eaten, diet soda'
+              }
               placeholderTextColor={c.faint}
               value={hint}
               onChangeText={setHint}
-              maxLength={300}
+              maxLength={described ? 600 : 300}
               style={s.refineInput}
               multiline
             />
-            <Type kind="caption">Rescanning replaces the foods above.</Type>
+            <Type kind="caption">
+              {described
+                ? 'Amounts help: “1 cup”, “2 slices”, “150 g”. This replaces the foods above.'
+                : 'Rescanning replaces the foods above.'}
+            </Type>
             <View style={{ flexDirection: 'row', gap: 8 }}>
               <Button
-                label="Rescan with note"
-                icon={ScanLine}
+                label={described ? 'Work it out again' : 'Rescan with note'}
+                icon={described ? Wand2 : ScanLine}
+                disabled={described && !hint.trim()}
                 onPress={() => {
                   tap();
-                  void analyze(scanInput(meal, hint.trim() || undefined)!);
+                  if (described) {
+                    const text = hint.trim();
+                    setMeal((m) => ({ ...m, prompt: text }));
+                    void analyze({ text });
+                  } else void analyze(scanInput(meal, hint.trim() || undefined)!);
                 }}
                 style={{ flex: 1 }}
               />
@@ -339,22 +496,20 @@ export function MealEditor({ initial, existing = false }: { initial: Meal; exist
         ) : (
           <PressableScale
             accessibilityRole="button"
-            accessibilityLabel={
-              meal.source === 'ai' ? 'Not quite right? Rescan with a note' : 'Retry scan'
-            }
+            accessibilityLabel={refineLabel}
             onPress={() => {
-              if (meal.source === 'ai') setRefining(true);
-              else {
+              if (meal.source === 'ai') {
+                if (described) setHint(meal.prompt ?? '');
+                setRefining(true);
+              } else {
                 tap();
                 void analyze(scanInput(meal)!);
               }
             }}
             style={s.refineLink}
           >
-            <Wand2 size={15} color={c.purple} strokeWidth={2.2} />
-            <Type style={{ fontSize: 13, color: c.purple, fontFamily: f.bold }}>
-              {meal.source === 'ai' ? 'Not quite right? Rescan with a note' : 'Retry scan'}
-            </Type>
+            <Wand2 size={15} color={c.moss} strokeWidth={2.2} />
+            <Type style={{ fontSize: 13, color: c.moss, fontFamily: f.bold }}>{refineLabel}</Type>
           </PressableScale>
         ))}
       {!analysisUrl && meal.photo && meal.source !== 'sample' && meal.source !== 'ai' && (
@@ -365,6 +520,7 @@ export function MealEditor({ initial, existing = false }: { initial: Meal; exist
           {scanError}
         </Type>
       )}
+      {!split && !scanning && insight}
       <Card padding={16}>
         <PressableScale
           accessibilityRole="button"
@@ -374,7 +530,7 @@ export function MealEditor({ initial, existing = false }: { initial: Meal; exist
           onPress={() => setDetails(!details)}
           style={s.detailsHead}
         >
-          <Type style={{ fontFamily: f.bold, fontSize: 15 }}>Name, meal & note</Type>
+          <Type style={{ fontFamily: f.bold, fontSize: 15 }}>Name, time & note</Type>
           <View style={[s.chevron, details && { backgroundColor: c.ink }]}>
             <ChevronDown
               size={15}
@@ -387,17 +543,17 @@ export function MealEditor({ initial, existing = false }: { initial: Meal; exist
         {details && (
           <View style={{ gap: 16, marginTop: 14 }}>
             <Field
-              label="Memory name"
+              label="Meal name"
               value={meal.title}
               onChangeText={(title) => patch({ title })}
-              placeholder="Something delicious…"
+              placeholder={titleFromItems(meal.items) || 'Tuesday tacos'}
               maxLength={100}
             />
             <View style={{ gap: 9 }}>
               <Type kind="label">Meal</Type>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                 {(['Breakfast', 'Lunch', 'Dinner', 'Snack'] as MealType[]).map((type) => (
-                  <Pill
+                  <Choice
                     key={type}
                     label={type}
                     selected={meal.mealType === type}
@@ -406,12 +562,13 @@ export function MealEditor({ initial, existing = false }: { initial: Meal; exist
                 ))}
               </View>
             </View>
+            <WhenPicker value={when} onChange={setWhen} label="When you ate" />
             {meal.source !== 'sample' && meal.source !== 'ai' && (
               <View style={{ gap: 9 }}>
                 <Type kind="label">Source</Type>
-                <View style={{ flexDirection: 'row', gap: 6 }}>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
                   {(['manual', 'label'] as const).map((source) => (
-                    <Pill
+                    <Choice
                       key={source}
                       label={sourceLabel[source]}
                       selected={meal.source === source}
@@ -422,10 +579,10 @@ export function MealEditor({ initial, existing = false }: { initial: Meal; exist
               </View>
             )}
             <Field
-              label="A note to remember (optional)"
+              label="Note (optional)"
               value={meal.note}
               onChangeText={(note) => patch({ note })}
-              placeholder="That little café around the corner…"
+              placeholder="Ate half, long walk after, restaurant portion…"
               multiline
               maxLength={1000}
               style={{ minHeight: 84, textAlignVertical: 'top' }}
@@ -438,18 +595,18 @@ export function MealEditor({ initial, existing = false }: { initial: Meal; exist
           <Button label="Had this again" icon={Repeat2} variant="secondary" onPress={again} />
           {confirmDelete ? (
             <View style={s.confirm}>
-              <Type style={{ fontSize: 14, fontFamily: f.medium, color: c.pinkInk }}>
-                Remove this photo and its details from your journal?
+              <Type style={{ fontSize: 14, fontFamily: f.medium, color: c.low }}>
+                Remove this meal and its photo from your journal? Linked readings and doses stay.
               </Type>
               <Button
-                label="Yes, remove this memory"
+                label="Yes, remove this meal"
                 icon={Trash2}
                 variant="danger"
                 busy={saving}
                 onPress={() => void remove()}
               />
               <Button
-                label="Keep my memory"
+                label="Keep it"
                 variant="ghost"
                 onPress={() => setConfirmDelete(false)}
                 disabled={saving}
@@ -457,7 +614,7 @@ export function MealEditor({ initial, existing = false }: { initial: Meal; exist
             </View>
           ) : (
             <Button
-              label="Remove memory"
+              label="Remove meal"
               icon={Trash2}
               variant="danger"
               onPress={() => setConfirmDelete(true)}
@@ -476,19 +633,22 @@ export function MealEditor({ initial, existing = false }: { initial: Meal; exist
         <View style={s.top}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flexShrink: 1 }}>
             <IconButton
-              label={existing ? 'Back to memories' : 'Discard snap'}
+              label={existing ? 'Back' : 'Discard this meal'}
               icon={existing ? ArrowLeft : X}
               onPress={close}
               disabled={saving}
             />
             <Type kind="heading">
-              {scanning ? 'Reading your plate' : existing ? 'Your memory' : 'Your meal'}
+              {scanning
+                ? 'Working it out'
+                : existing
+                  ? 'Meal'
+                  : meal.source === 'manual'
+                    ? 'Add a meal'
+                    : 'Review your meal'}
             </Type>
           </View>
-          <Chip
-            color={scanning ? c.limeSoft : c.lavender}
-            textColor={scanning ? c.limeInk : c.purpleDeep}
-          >
+          <Chip color={scanning ? c.limeSoft : c.sage} textColor={scanning ? c.limeInk : c.pine}>
             {scanning ? 'SCANNING' : mealSourceLabel(meal).toUpperCase()}
           </Chip>
         </View>
@@ -515,8 +675,9 @@ export function MealEditor({ initial, existing = false }: { initial: Meal; exist
             </>
           ) : (
             <View style={{ flexDirection: split ? 'row' : 'column', gap: 22 }}>
-              <View style={{ flex: split ? 1 : undefined }}>
+              <View style={{ flex: split ? 1 : undefined, gap: 14 }}>
                 <MealHero meal={meal} />
+                {split && insight}
               </View>
               <View style={{ flex: split ? 1 : undefined }}>{results}</View>
             </View>
@@ -545,13 +706,13 @@ export function MealEditor({ initial, existing = false }: { initial: Meal; exist
                       decimals={1}
                       style={s.barTotal}
                     />
-                    <Type style={{ fontFamily: f.display, color: c.muted, fontSize: 15 }}> g</Type>
+                    <Type style={{ fontFamily: f.display, color: c.muted, fontSize: 18 }}> g</Type>
                   </View>
                 </View>
               )}
             </View>
             <Button
-              label={existing ? 'Save changes' : 'Save memory'}
+              label={existing ? 'Save changes' : 'Save meal'}
               icon={Save}
               busy={saving}
               disabled={!!problem}
@@ -595,13 +756,13 @@ const s = StyleSheet.create({
     padding: 14,
     minHeight: 60,
     borderRadius: radius.lg,
-    backgroundColor: c.lavender,
+    backgroundColor: c.sage,
   },
   addIcon: {
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: c.purple,
+    backgroundColor: c.pine,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -614,6 +775,7 @@ const s = StyleSheet.create({
     fontSize: 14,
     color: c.ink,
     textAlignVertical: 'top',
+    ...noOutline,
   },
   refineLink: {
     flexDirection: 'row',
@@ -636,24 +798,33 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  pill: {
-    backgroundColor: c.surfaceAlt,
-    paddingVertical: 9,
-    paddingHorizontal: 14,
-    borderRadius: radius.pill,
+  confirm: { gap: 9, padding: 16, borderRadius: radius.lg, backgroundColor: c.lowTint },
+  hint: {
+    flexDirection: 'row',
+    gap: 12,
+    padding: 16,
+    borderRadius: radius.lg,
+    backgroundColor: c.surface,
   },
-  pillActive: { backgroundColor: c.ink },
-  confirm: { gap: 9, padding: 16, borderRadius: radius.lg, backgroundColor: c.pink },
+  hintBody: { fontSize: 14, lineHeight: 20, color: c.inkSoft },
+  missed: {
+    flexDirection: 'row',
+    gap: 12,
+    padding: 16,
+    borderRadius: radius.md,
+    backgroundColor: c.butter,
+  },
+  missedTitle: { fontSize: 14, lineHeight: 20, fontFamily: f.bold, color: c.butterInk },
+  missedBody: { fontSize: 13, lineHeight: 19, color: c.butterInk },
+  stat: { fontFamily: f.display, fontSize: 26, lineHeight: 30 },
   saveBar: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
     paddingHorizontal: 20,
     paddingTop: 14,
-    backgroundColor: c.white,
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
-    ...shadow.float,
+    backgroundColor: c.surface,
+    ...shadow.rise,
   },
-  barTotal: { fontFamily: f.displayBold, fontSize: 26, lineHeight: 30, letterSpacing: -1 },
+  barTotal: { fontFamily: f.display, fontSize: 34, lineHeight: 36, letterSpacing: -0.6 },
 });

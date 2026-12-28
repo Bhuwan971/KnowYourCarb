@@ -1,0 +1,91 @@
+{
+  "note": "Diabetes essentials that USDA FNDDS and SR Legacy do not list. Values are standard manufacturer label values, per 100 g, in the same units as usda-foods.json. Keep this list tiny: prefer a synonym to a real USDA record over adding entries here.",
+  "foods": [
+    {
+      "id": 990000001,
+      "description": "Glucose tablets",
+      "per100g": {
+        "carbs": 100,
+        "calories": 375,
+        "protein": 0,
+        "fat": 0,
+        "sugar": 100,
+        "fiber": 0
+      },
+      "portions": [
+        [
+          "1 tablet",
+          4
+        ],
+        [
+          "quantity not specified",
+          16
+        ]
+      ],
+      "source": "Manufacturer labels: 4 g carbohydrate (glucose) and 15 kcal per tablet, the standard size sold as Dex4, TRUEplus and Glucolift. A tablet is modelled as 4 g of carbohydrate; \"quantity not specified\" is 4 tablets (16 g), the usual treatment for a low. Some brands differ, so check the label."
+    },
+    {
+      "id": 990000002,
+      "description": "Glucose gel",
+      "per100g": {
+        "carbs": 40,
+        "calories": 160,
+        "protein": 0,
+        "fat": 0,
+        "sugar": 40,
+        "fiber": 0
+      },
+      "portions": [
+        [
+          "1 pouch",
+          37.5
+        ],
+        [
+          "1 tube",
+          37.5
+        ],
+        [
+          "quantity not specified",
+          37.5
+        ]
+      ],
+      "source": "Manufacturer labels: 15 g carbohydrate (glucose) and 60 kcal per single-dose tube or pouch of 40% dextrose gel (e.g. Glutose 15, 37.5 g). Pouch weights vary by brand; the 15 g of carbohydrate per pouch is the labelled value."
+    }
+  ],
+  "corrections_note": "Corrections to single USDA records, applied on load. Use only where the bundled USDA value would mislead a carb count, and say where the replacement comes from.",
+  "corrections": [
+    {
+      "id": 2705740,
+      "description": "Cheese, paneer",
+      "per100g": {
+        "carbs": 3.6,
+        "calories": 321,
+        "protein": 25,
+        "fat": 25,
+        "sugar": 3.6,
+        "fiber": 0
+      },
+      "carbsPer100gRange": {
+        "min": 1,
+        "max": 12.4
+      },
+      "caution": "USDA’s survey record puts paneer at 22.5 g carbs per 100 g, far above package labels (about 1–5 g). This uses 3.6 g. Check your package.",
+      "source": "USDA FNDDS lists 22.5 g carbohydrate per 100 g for 'Cheese, paneer', several times what packaged paneer declares. Replaced with label values from USDA Branded Foods as mirrored by aggregator sites on 2026-12-27 (Gopi paneer, FDC 1380344, and Karoun paneer: 90 kcal, 7 g protein, 7 g fat, 1 g carbohydrate per 28 g). The range runs from 1 g (lowest label seen) to 12.4 g per 100 g (the figure cited for the Indian Food Composition Tables 2017, carbohydrate by difference, not checked against the table itself)."
+    },
+    {
+      "id": 2708162,
+      "description": "Rice cake",
+      "portions": [
+        [
+          "1 cake",
+          9
+        ],
+        [
+          "1 mini cake",
+          3
+        ]
+      ],
+      "source": "The bundled FNDDS record weighs '1 cake' at 3 g, a mini cake. USDA SR Legacy weighs a full-size rice cake at 9 g (for example FDC 170250, 'Snacks, rice cakes, brown rice, plain, unsalted': 1 cake = 9 g), which is used here."
+    }
+  ]
+}

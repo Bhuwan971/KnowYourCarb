@@ -9,7 +9,7 @@ Reviewed 2026-10-29, starting at commit `6a5fe33`. This records evidence and lim
 - `.env` is not tracked. Inspection found no nonempty local API key/token/password value to compare against history. Never rely solely on filenames or scanners to protect future credentials.
 - `.infisical.json` contained project-link metadata rather than credentials. It has been removed from the index while preserving the local file. Its project identifier remains in existing commits; that identifier is not an authentication secret. No history was rewritten.
 - Ignore rules now cover environment variants (only `.env.example` is allowed), local Infisical links, common credential files, signing material, build packages, logs, exports, and backups.
-- The four committed screenshots show sample meals and no visible credentials or personal journal entries. The bundled photo sources are recorded in THIRD_PARTY_NOTICES.md.
+- The four committed screenshots show sample data and test entries, with no visible credentials or personal journal entries. The bundled photo sources are recorded in THIRD_PARTY_NOTICES.md.
 - Provider keys and Infisical credentials are stripped from the Expo child environment by the launcher. Existing tests verify both environment filtering and separate Infisical injection. Public app configuration must never contain credentials.
 
 The review covers this checkout and locally available history, not unfetched remote refs, hosted CI artifacts, releases, issue attachments, forks, provider accounts, or secrets stored outside this repository. Git author names and email addresses are ordinary commit metadata and become public with history.

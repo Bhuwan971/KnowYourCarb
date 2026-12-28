@@ -22,4 +22,4 @@ Screenshots can incorporate these sample photographs and retain those terms. The
 
 ## Fonts
 
-DM Sans and Space Grotesk are supplied through `@expo-google-fonts/dm-sans` and `@expo-google-fonts/space-grotesk`. Their font files use the SIL Open Font License 1.1. Copies of the font license and copyright notices are in `docs/licenses/`; retain these notices when distributing bundled fonts. The JavaScript font packages carry their own package licenses.
+Instrument Serif, Geist and Geist Mono are supplied through `@expo-google-fonts/instrument-serif`, `@expo-google-fonts/geist` and `@expo-google-fonts/geist-mono`. Their font files use the SIL Open Font License 1.1. Copies of the font license and copyright notices are in `docs/licenses/`; retain these notices when distributing bundled fonts. The JavaScript font packages carry their own package licenses.

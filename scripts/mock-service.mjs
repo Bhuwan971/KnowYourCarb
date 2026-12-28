@@ -1,12 +1,15 @@
 import { serviceRuntime } from '../server/runtime.mjs';
 // UI development without AI credits: the photo service with a canned "AI" for perception and
-// matching. Database search, USDA grounding, barcode lookups and validation are all real.
+// matching. Database search, USDA grounding, barcode lookups and validation are all real, and so
+// is "describe a meal": typed descriptions are answered by the local USDA engine (engine "local"),
+// not by the canned plate.
 // Run: node scripts/mock-service.mjs, then EXPO_PUBLIC_ANALYSIS_URL=http://localhost:3001 npx expo start --web
 import { createApp } from '../server/index.mjs';
 
 const item = (overrides) => ({
   preparation: 'unknown',
   visibility: 'clear',
+  sizing: 'Compared with the 26 cm plate and the fork.',
   household: null,
   portionRange: null,
   nutritionBasis: 'estimate',
@@ -24,6 +27,12 @@ const item = (overrides) => ({
 });
 const plate = {
   title: 'Curry night',
+  scene: {
+    vessels: 'A 26 cm dinner plate, a side plate and a 355 ml can.',
+    scaleReferences: 'A fork (about 19 cm) and the can.',
+    cameraAngle: 'Angled from the front, so depth is foreshortened.',
+    labels: 'The can reads “cola”; no nutrition label is readable.',
+  },
   uncertainty:
     'Rice amount and the curry’s sauce are the main unknowns; the drink could be regular or diet.',
   items: [
@@ -31,6 +40,7 @@ const plate = {
       name: 'Steamed white rice',
       search: 'rice, white, cooked',
       visibility: 'partial',
+      sizing: 'Covers about a third of the 26 cm plate, 2–3 cm deep ≈ 1 cup, partly under curry.',
       portion: 'about 1 cup',
       household: { quantity: 1, unit: 'cup' },
       portionGrams: 170,
@@ -68,6 +78,7 @@ const plate = {
     item({
       name: 'Cola',
       search: 'soft drink, cola',
+      sizing: 'One standard 355 ml can.',
       portion: '1 can',
       household: { quantity: 1, unit: 'can' },
       portionGrams: 368,
@@ -120,6 +131,7 @@ async function fetchImpl(url, options) {
 const { host, port } = serviceRuntime();
 createApp({
   apiKey: 'mock',
+  textEngine: 'local',
   provider: 'openrouter',
   model: 'mock',
   fetchImpl,

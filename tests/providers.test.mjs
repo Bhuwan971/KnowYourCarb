@@ -216,7 +216,9 @@ test('Infisical targets only the service and Expo receives no provider keys or I
   assert.equal(env.OPENROUTER_API_KEY, 'router-secret');
 });
 
-test('the dev launcher confines secrets fetched by Infisical to the photo service child', async () => {
+test('the dev launcher confines secrets fetched by Infisical to the photo service child', async (t) => {
+  // The fake "infisical" below is a shebang script on PATH, which Windows cannot spawn.
+  if (process.platform === 'win32') return t.skip('needs a POSIX shell for the fake infisical');
   const { mkdtemp, mkdir, writeFile, readFile, rm } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');

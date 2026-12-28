@@ -1,3 +1,8 @@
+import { LIMIT_SLACK } from './glucose.ts';
+import type { GlucoseUnit } from './glucose.ts';
+import { defaultDoseSettings, validDoseSettings } from './insulin.ts';
+import type { DoseSettings } from './insulin.ts';
+
 export type Confidence = 'high' | 'medium' | 'low';
 export type Portion = { label: string; grams: number };
 export type Per100g = Partial<Record<'carbs' | 'calories' | NutrientKey, number>>;
@@ -29,7 +34,13 @@ export type FoodItem = {
   referenceDescription?: string;
   fdcId?: number;
   nutritionPer100g?: Per100g;
-  dataset?: 'fndds' | 'sr';
+  dataset?: 'fndds' | 'sr' | 'extra';
+  // How the photo estimate sized this portion ("mound ≈ 1 cup ≈ 160 g").
+  sizing?: string;
+  // A standing warning about this food's data, and the carb span per 100 g that sources give.
+  // Both stay with the food when its amount changes.
+  caution?: string;
+  carbsPer100gRange?: { min: number; max: number };
   // Where label data came from: 'Open Food Facts', 'USDA Branded Foods', or a photo label.
   sourceName?: string;
   barcode?: string;
@@ -56,6 +67,10 @@ export type Meal = {
   reviewed: boolean;
   // What the person typed when they described the meal instead of photographing it.
   prompt?: string;
+  // How the estimate was made: an AI model, or the service's own word-to-USDA matching.
+  engine?: 'ai' | 'local';
+  // Words in the description that were not recognised and are not in the total.
+  unmatched?: string[];
 };
 export const confidenceRank: Record<Confidence, number> = { low: 0, medium: 1, high: 2 };
 // Mirrors the server: confidence describes how tight the carb interval is.
@@ -70,8 +85,87 @@ export function carbConfidence(
       ? 'medium'
       : 'low';
 }
-export type Settings = { haptics: boolean; goal: number | null; name: string };
-export const defaultSettings: Settings = { haptics: true, goal: null, name: '' };
+// 'none' keeps Carbsy a plain carb journal; any other mode turns on glucose and insulin tracking.
+export type DiabetesMode = 'type1' | 'type2' | 'other' | 'none';
+export type DiabetesSettings = {
+  mode: DiabetesMode;
+  unit: GlucoseUnit;
+  // Personal target range in mg/dL, used for zones and time in range.
+  targetLow: number;
+  targetHigh: number;
+  // Whether the dose helper counts total carbs or subtracts fiber.
+  carbBasis: 'total' | 'net';
+  dose: DoseSettings;
+};
+export type Settings = {
+  haptics: boolean;
+  goal: number | null;
+  name: string;
+  onboarded: boolean;
+  diabetes: DiabetesSettings;
+};
+export const defaultDiabetes: DiabetesSettings = {
+  mode: 'none',
+  unit: 'mgdl',
+  targetLow: 70,
+  targetHigh: 180,
+  carbBasis: 'total',
+  dose: defaultDoseSettings,
+};
+export const defaultSettings: Settings = {
+  haptics: true,
+  goal: null,
+  name: '',
+  onboarded: false,
+  diabetes: defaultDiabetes,
+};
+export const tracksGlucose = (settings: Settings) => settings.diabetes.mode !== 'none';
+// Fill in anything a saved journal from an older version is missing, then check the result.
+export function normalizeSettings(saved: unknown): Settings | null {
+  const raw = (saved && typeof saved === 'object' ? saved : {}) as Partial<Settings>;
+  const rawDiabetes = (raw.diabetes ?? {}) as Partial<DiabetesSettings>;
+  const settings: Settings = {
+    ...defaultSettings,
+    ...raw,
+    diabetes: {
+      ...defaultDiabetes,
+      ...rawDiabetes,
+      dose: {
+        ...defaultDoseSettings,
+        ...(rawDiabetes.dose ?? {}),
+        icrByMeal: { ...(rawDiabetes.dose?.icrByMeal ?? {}) },
+      },
+    },
+  };
+  const d = settings.diabetes;
+  const ok =
+    typeof settings.name === 'string' &&
+    typeof settings.haptics === 'boolean' &&
+    typeof settings.onboarded === 'boolean' &&
+    (settings.goal === null || (Number.isFinite(settings.goal) && settings.goal > 0)) &&
+    ['type1', 'type2', 'other', 'none'].includes(d.mode) &&
+    (d.unit === 'mgdl' || d.unit === 'mmol') &&
+    (d.carbBasis === 'total' || d.carbBasis === 'net') &&
+    Number.isFinite(d.targetLow) &&
+    Number.isFinite(d.targetHigh) &&
+    d.targetLow >= 60 - LIMIT_SLACK &&
+    d.targetLow <= 100 + LIMIT_SLACK &&
+    d.targetHigh >= 120 - LIMIT_SLACK &&
+    d.targetHigh <= 250 + LIMIT_SLACK &&
+    typeof d.dose.enabled === 'boolean' &&
+    validDoseSettings({ ...d.dose, enabled: false }) === null;
+  return ok ? settings : null;
+}
+// Carbs the dose helper counts: total, or total minus fiber when the person counts net carbs.
+export function doseCarbs(items: FoodItem[], basis: 'total' | 'net'): number {
+  if (basis === 'total') return totalCarbs(items);
+  return round(
+    items.reduce(
+      (sum, item) => sum + Math.max(0, item.carbs - (item.fiber ?? 0)) * item.servings,
+      0,
+    ),
+  );
+}
 export const uid = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 export const round = (n: number) =>
   Math.round((n + Number.EPSILON * Math.max(1, Math.abs(n))) * 10) / 10;
@@ -147,10 +241,17 @@ export function withPortionWeight(item: FoodItem, grams: number): FoodItem {
     ...item,
     portionGrams: grams,
     portion: `${grams} g`,
-    carbsRange: undefined,
+    carbsRange: undefined as FoodItem['carbsRange'],
     nutritionPer100g,
   };
   next.carbs = round((nutritionPer100g.carbs! * grams) / 100);
+  // A weighed amount removes the portion doubt, but not doubt about the food's own data.
+  const span = item.carbsPer100gRange;
+  if (span)
+    next.carbsRange = {
+      min: round(Math.min(next.carbs, (span.min * grams) / 100)),
+      max: round(Math.max(next.carbs, (span.max * grams) / 100)),
+    };
   if (Number.isFinite(nutritionPer100g.calories))
     next.calories = Math.round((nutritionPer100g.calories! * grams) / 100);
   for (const { key } of nutrientFields)
@@ -166,10 +267,14 @@ export function withHouseholdPortion(item: FoodItem, portion: Portion, quantity 
   next.portion = quantity === 1 ? portion.label : `${quantity} × ${label}`;
   if (Number.isFinite(next.carbs)) {
     const spread = next.carbs * 0.1;
-    next.carbsRange = { min: round(next.carbs - spread), max: round(next.carbs + spread) };
+    const span = item.carbsPer100gRange;
+    next.carbsRange = {
+      min: round(Math.min(next.carbs - spread, span ? (span.min * grams) / 100 : Infinity)),
+      max: round(Math.max(next.carbs + spread, span ? (span.max * grams) / 100 : -Infinity)),
+    };
     next.confidence = carbConfidence(next.carbs, next.carbsRange);
   }
-  next.checks = [];
+  next.checks = item.caution ? [item.caution] : [];
   return next;
 }
 // Swap what the food is while keeping how much was eaten.
@@ -193,9 +298,12 @@ export function withIdentity(item: FoodItem, alternative: Alternative): FoodItem
 export type FoodRecord = {
   id: number;
   description: string;
-  dataset: 'fndds' | 'sr';
+  dataset: 'fndds' | 'sr' | 'extra';
   per100g: Per100g;
   portions: Portion[];
+  // Something to check before trusting this record, e.g. where sources disagree about it.
+  caution?: string;
+  carbsPer100gRange?: { min: number; max: number };
 };
 export type Product = {
   code?: string;
@@ -249,6 +357,10 @@ export function itemFromFood(food: FoodRecord, portion?: Portion, quantity = 1):
     portions: food.portions.slice(0, 8),
     ...scaled(food.per100g, chosen.grams),
   };
+  if (typeof food.caution === 'string' && food.caution) base.caution = food.caution.slice(0, 240);
+  const span = food.carbsPer100gRange;
+  if (span && Number.isFinite(span.min) && Number.isFinite(span.max) && span.min <= span.max)
+    base.carbsPer100gRange = { min: Math.max(0, span.min), max: Math.min(100, span.max) };
   return withHouseholdPortion(base, chosen, quantity);
 }
 export function itemFromProduct(product: Product): FoodItem {
@@ -310,8 +422,21 @@ export function dailyTotal(meals: Meal[], date = new Date()): number {
       .reduce((sum, m) => sum + totalCarbs(m.items), 0),
   );
 }
+// A name for a meal nobody named: "Toast", "Toast and banana", "Toast, banana and 2 more".
+export function titleFromItems(items: FoodItem[]): string {
+  const names = items.map((item) => item.name.trim()).filter(Boolean);
+  if (!names.length) return '';
+  const lower = (name: string) => name.charAt(0).toLowerCase() + name.slice(1);
+  const title =
+    names.length === 1
+      ? names[0]
+      : names.length === 2
+        ? `${names[0]} and ${lower(names[1])}`
+        : `${names[0]}, ${lower(names[1])} and ${names.length - 2} more`;
+  return title.slice(0, 80);
+}
 export function validateMeal(meal: Meal): string | null {
-  if (!meal.title.trim()) return 'Give this memory a name.';
+  if (!meal.title.trim()) return 'Give this meal a name.';
   if (!meal.items.length) return 'Add at least one food.';
   if (meal.items.some((i) => !i.name.trim() || !i.portion.trim()))
     return 'Add a food name and portion for every item.';
@@ -398,6 +523,9 @@ export function isMeal(value: unknown): value is Meal {
     typeof m.note === 'string' &&
     typeof m.reviewed === 'boolean' &&
     (m.photo === undefined || typeof m.photo === 'string') &&
+    (m.engine === undefined || m.engine === 'ai' || m.engine === 'local') &&
+    (m.unmatched === undefined ||
+      (Array.isArray(m.unmatched) && m.unmatched.every((phrase) => typeof phrase === 'string'))) &&
     Array.isArray(m.items) &&
     m.items.every(
       (i) =>
@@ -427,7 +555,11 @@ export const sourceLabel: Record<Source, string> = {
   manual: 'Your estimate',
   label: 'From a label',
   ai: 'Photo estimate',
-  sample: 'Sample memory',
+  sample: 'Sample meal',
 };
 export const mealSourceLabel = (meal: Meal) =>
-  meal.source === 'ai' && !meal.photo ? 'AI estimate' : sourceLabel[meal.source];
+  meal.source !== 'ai' || meal.photo
+    ? sourceLabel[meal.source]
+    : meal.engine === 'local'
+      ? 'Matched to USDA'
+      : 'AI estimate';

@@ -15,14 +15,14 @@
       "package": "com.knowyourcarb.carbsy",
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon.png",
-        "backgroundColor": "#EDE7FF"
+        "backgroundColor": "#0E2B22"
       },
       "blockedPermissions": ["android.permission.RECORD_AUDIO"]
     },
     "web": {
       "bundler": "metro",
       "favicon": "./assets/favicon.png",
-      "name": "Carbsy · A little more clarity",
+      "name": "Carbsy · Carbs, glucose and insulin in one journal",
       "output": "single"
     },
     "plugins": [

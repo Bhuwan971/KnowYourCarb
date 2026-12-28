@@ -6,6 +6,7 @@ export function perceptionItem(overrides = {}) {
     search: 'food',
     preparation: 'unknown',
     visibility: 'clear',
+    sizing: 'Stated or weighed: 100 g.',
     portion: '100 g',
     household: null,
     portionGrams: 100,
@@ -28,8 +29,15 @@ export function perceptionItem(overrides = {}) {
     ...overrides,
   };
 }
+export const scene = {
+  vessels: 'One 26 cm dinner plate.',
+  scaleReferences: 'A fork beside the plate.',
+  cameraAngle: 'Overhead.',
+  labels: 'none',
+};
 export const perception = (items, extra = {}) => ({
   title: 'Lunch',
+  scene,
   items,
   uncertainty: 'Portions are estimated from the photo.',
   ...extra,

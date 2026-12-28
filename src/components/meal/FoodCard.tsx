@@ -3,7 +3,7 @@ import { StyleSheet, TextInput, View } from 'react-native';
 import { ChevronDown, Info, Minus, Plus, Trash2 } from 'lucide-react-native';
 import { FoodItem, nutrientFields, round, withIdentity, withPortionWeight } from '../../lib/model';
 import { portionChoices, quantityText, selectedChoice } from '../../lib/portions';
-import { colors as c, fonts as f, radius, shadow } from '../../lib/theme';
+import { colors as c, fonts as f, noOutline, radius, shadow } from '../../lib/theme';
 import { Field, IconButton, Type } from '../ui';
 import { PressableScale } from '../PressableScale';
 import { ConfidencePill, NumberValue, SourcePill, sourceOf } from '../kit';
@@ -23,6 +23,8 @@ const typed = {
   confidence: undefined,
   checks: [],
   alternatives: undefined,
+  caution: undefined,
+  carbsPer100gRange: undefined,
 } satisfies Partial<FoodItem>;
 
 export function Chips({
@@ -45,6 +47,7 @@ export function Chips({
             key={option.key}
             accessibilityRole="radio"
             accessibilityState={{ checked: active }}
+            aria-checked={active}
             accessibilityLabel={option.detail ? `${option.label}, ${option.detail}` : option.label}
             onPress={() => onPick(option.key)}
             style={[s.chip, active && s.chipActive]}
@@ -103,6 +106,7 @@ export function FoodCard({
         accessibilityRole="button"
         accessibilityLabel={`${name}, ${Number.isFinite(eaten) ? round(eaten) : 'unknown'} grams of carbs. ${expanded ? 'Hide' : 'Edit'} details`}
         accessibilityState={{ expanded }}
+        aria-expanded={expanded}
         onPress={onToggle}
         style={s.head}
       >
@@ -228,6 +232,7 @@ export function FoodCard({
               </View>
             </View>
           )}
+          {!!item.sizing && <Type kind="small">How the amount was judged: {item.sizing}</Type>}
           <Type kind="small">{source.detail}</Type>
           <TextInput
             accessibilityLabel={`Food ${index + 1} name`}
@@ -263,7 +268,10 @@ export function FoodCard({
                 onChangeText={(value) => {
                   const grams = parse(value);
                   if (grams !== undefined && Number.isFinite(grams) && grams > 0)
-                    onChange({ ...withPortionWeight(item, grams), checks: [] });
+                    onChange({
+                      ...withPortionWeight(item, grams),
+                      checks: item.caution ? [item.caution] : [],
+                    });
                 }}
               />
             )}
@@ -279,10 +287,11 @@ export function FoodCard({
             accessibilityRole="button"
             accessibilityLabel={`More nutrients for food ${index + 1}`}
             accessibilityState={{ expanded: moreNutrients }}
+            aria-expanded={moreNutrients}
             onPress={() => setMoreNutrients(!moreNutrients)}
             style={{ minHeight: 40, justifyContent: 'center', alignSelf: 'flex-start' }}
           >
-            <Type style={{ fontSize: 13, color: c.purple, fontFamily: f.bold }}>
+            <Type style={{ fontSize: 13, color: c.moss, fontFamily: f.bold }}>
               More nutrients {moreNutrients ? '−' : '+'}
             </Type>
           </PressableScale>
@@ -320,14 +329,13 @@ const s = StyleSheet.create({
     borderRadius: radius.lg,
     padding: 16,
     gap: 12,
-    backgroundColor: c.white,
-    ...shadow.soft,
+    backgroundColor: c.surface,
   },
   cardOpen: { ...shadow.card },
   head: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
   name: { fontFamily: f.bold, fontSize: 16, lineHeight: 21, letterSpacing: -0.2 },
   metaRow: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
-  carbs: { fontFamily: f.displayBold, fontSize: 26, lineHeight: 31, letterSpacing: -1 },
+  carbs: { fontFamily: f.display, fontSize: 30, lineHeight: 32, letterSpacing: -0.4 },
   unit: { fontFamily: f.display, fontSize: 14, color: c.muted },
   chevron: {
     marginTop: 6,
@@ -352,7 +360,7 @@ const s = StyleSheet.create({
     borderRadius: radius.pill,
     padding: 3,
   },
-  stepButton: { backgroundColor: c.white, ...shadow.soft },
+  stepButton: { backgroundColor: c.surface },
   stepValue: { fontFamily: f.bold, fontSize: 15, minWidth: 40, textAlign: 'center' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
   chip: {
@@ -363,7 +371,7 @@ const s = StyleSheet.create({
     minHeight: 44,
     justifyContent: 'center',
   },
-  chipActive: { backgroundColor: c.ink },
+  chipActive: { backgroundColor: c.pine },
   chipText: { fontFamily: f.bold, fontSize: 13, lineHeight: 17, color: c.ink },
   chipDetail: { fontSize: 11, lineHeight: 14, color: c.muted },
   note: {
@@ -381,6 +389,7 @@ const s = StyleSheet.create({
     borderRadius: radius.md,
     paddingHorizontal: 15,
     backgroundColor: c.surfaceAlt,
+    ...noOutline,
   },
   remove: {
     flexDirection: 'row',

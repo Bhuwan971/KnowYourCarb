@@ -8,17 +8,9 @@
       "port": 3001
     },
     {
-      "name": "web-mock",
-      "runtimeExecutable": "env",
-      "runtimeArgs": [
-        "EXPO_PUBLIC_ANALYSIS_URL=http://localhost:3001",
-        "npx",
-        "expo",
-        "start",
-        "--web",
-        "--port",
-        "8081"
-      ],
+      "name": "web",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["scripts/web-preview.mjs"],
       "port": 8081
     }
   ]

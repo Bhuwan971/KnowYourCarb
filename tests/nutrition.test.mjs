@@ -136,6 +136,14 @@ test('labels bypass the database; unmatched foods stay explicit AI estimates', a
 });
 
 test('the matcher can only pick IDs the server offered; a failed match falls back safely', async () => {
+  const mystery = perceptionItem({
+    name: 'Grandma’s stew',
+    search: 'stew, homemade',
+    carbs: 48,
+    calories: 330,
+    protein: 12,
+    fat: 10,
+  });
   const invented = fakeProvider({
     perceive: () => perception([rice]),
     match: (queries) => ({
@@ -147,12 +155,23 @@ test('the matcher can only pick IDs the server offered; a failed match falls bac
       })),
     }),
   });
-  assert.equal((await run(invented)).items[0].nutritionBasis, 'estimate');
+  // The invented ID is never used. Rice is an unambiguous USDA food, so the deterministic
+  // matcher grounds it instead and says so.
+  const [auto] = (await run(invented)).items;
+  assert.notEqual(auto.fdcId, 999999999);
+  assert.equal(auto.nutritionBasis, 'reference');
+  assert.match(auto.referenceDescription, /^Rice, white, cooked/);
+  assert.match(auto.checks[0], /^Matched automatically to USDA: Rice, white, cooked/);
+  // With the fallback switched off the item stays the model's own estimate.
+  const [plain] = (await run(invented, 'image', { confidentMatch: false })).items;
+  assert.equal(plain.nutritionBasis, 'estimate');
   const broken = fakeProvider({
-    perceive: () => perception([rice]),
+    perceive: () => perception([rice, mystery]),
     match: () => new Response('down', { status: 500 }),
   });
-  const [item] = (await run(broken)).items;
+  const [grounded, item] = (await run(broken)).items;
+  assert.equal(grounded.nutritionBasis, 'reference');
+  // A food with no confident USDA record keeps the model's numbers and says why.
   assert.equal(item.nutritionBasis, 'estimate');
   assert.equal(item.carbs, 48);
   assert.match(item.checks[0], /matching was unavailable/);

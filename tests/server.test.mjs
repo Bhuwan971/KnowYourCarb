@@ -72,6 +72,9 @@ test('descriptions are analyzed without a photo', async () => {
         body: JSON.stringify({ text: 'half a cup of quinoa' }),
       });
       assert.equal(response.status, 200);
+      const answer = await response.json();
+      assert.equal(answer.engine, 'ai');
+      assert.deepEqual(answer.unmatched, []);
       assert.equal(fake.calls.perception[0].body.messages[1].content.length, 1);
       const bad = await fetch(`${url}/analyze`, {
         method: 'POST',
@@ -294,6 +297,159 @@ test('unfinished uploads time out without calling the provider and release capac
         body: '{',
       });
       assert.equal(response.status, 400);
+    },
+  );
+});
+
+const post = (url, body) =>
+  fetch(`${url}/analyze`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+test('without an AI key a description is answered by the local engine; a photo is still 503', async () => {
+  await withServer({ apiKey: '' }, async (url) => {
+    const health = await (await fetch(`${url}/health`)).json();
+    assert.equal(health.configured, false);
+    assert.equal(health.describe, true);
+
+    const response = await post(url, { text: '2 eggs, 1 slice of toast and a can of cola' });
+    assert.equal(response.status, 200);
+    const meal = await response.json();
+    assert.equal(meal.engine, 'local');
+    assert.deepEqual(
+      meal.items.map((item) => item.name),
+      ['Eggs', 'Toast', 'Cola'],
+    );
+    assert.ok(meal.items.every((item) => item.nutritionBasis === 'reference' && item.fdcId));
+    assert.deepEqual(meal.unmatched, []);
+    assert.deepEqual(meal.grounding, { matched: 3, total: 3 });
+    assert.match(meal.items[2].alternatives[0].name, /diet/);
+
+    assert.equal((await post(url, { image, mimeType: 'image/jpeg' })).status, 503);
+    assert.equal((await post(url, { text: '' })).status, 400);
+    const nothing = await post(url, { text: 'poha' });
+    assert.equal(nothing.status, 422);
+    assert.match((await nothing.json()).error, /couldn’t match/);
+    const partial = await (await post(url, { text: 'poha and 1 cup cooked rice' })).json();
+    assert.deepEqual(partial.unmatched, ['poha']);
+
+    // Local answers do not use the scan limit (10 a minute) or the two scan slots.
+    const burst = await Promise.all(
+      Array.from({ length: 25 }, () => post(url, { text: '1 cup cooked rice' })),
+    );
+    assert.ok(burst.every((r) => r.status === 200));
+  });
+});
+test('local descriptions are still rate limited against abuse', async () => {
+  await withServer({ apiKey: '' }, async (url) => {
+    const statuses = [];
+    for (let i = 0; i < 62; i++) statuses.push((await post(url, { text: 'an apple' })).status);
+    assert.equal(statuses.filter((status) => status === 200).length, 60);
+    assert.equal(statuses.at(-1), 429);
+  });
+});
+test('when the AI fails on a description the local engine answers instead', async () => {
+  const down = fakeProvider({ perceive: () => new Response('down', { status: 500 }) });
+  await withServer(
+    { apiKey: 'test', provider: 'openrouter', fetchImpl: down.fetchImpl },
+    async (url) => {
+      const response = await post(url, { text: '1 cup cooked rice and a banana' });
+      assert.equal(response.status, 200);
+      const meal = await response.json();
+      assert.equal(meal.engine, 'local');
+      assert.equal(meal.aiFailed, true);
+      assert.equal(meal.items.length, 2);
+      assert.equal(down.calls.perception.length, 1);
+      // A photo has no local fallback: the AI error is reported as before.
+      assert.equal((await post(url, { image, mimeType: 'image/jpeg' })).status, 502);
+      // Nor does a description the local engine cannot read either.
+      assert.equal((await post(url, { text: 'poha' })).status, 502);
+    },
+  );
+  const empty = fakeProvider({ perceive: () => ({ ...perception([]), items: [] }) });
+  await withServer(
+    { apiKey: 'test', provider: 'openrouter', fetchImpl: empty.fetchImpl },
+    async (url) => {
+      const meal = await (await post(url, { text: 'two samosas' })).json();
+      assert.equal(meal.engine, 'local');
+      assert.match(meal.items[0].referenceDescription, /Samosa/);
+    },
+  );
+  // A timeout is an AI failure too.
+  const slow = fakeProvider({ perceive: () => new Promise(() => {}) });
+  await withServer(
+    { apiKey: 'test', provider: 'openrouter', fetchImpl: slow.fetchImpl, timeoutMs: 30 },
+    async (url) => {
+      const response = await post(url, { text: '1 cup cooked rice' });
+      assert.equal(response.status, 200);
+      assert.equal((await response.json()).engine, 'local');
+    },
+  );
+});
+test('textEngine "local" answers descriptions locally even with a key, and still scans photos', async () => {
+  const fake = fakeProvider({ perceive: () => perception([quinoa]) });
+  await withServer(
+    { apiKey: 'test', provider: 'openrouter', fetchImpl: fake.fetchImpl, textEngine: 'local' },
+    async (url) => {
+      const typed = await (await post(url, { text: '1 cup cooked rice' })).json();
+      assert.equal(typed.engine, 'local');
+      assert.equal(typed.aiFailed, undefined);
+      assert.equal(fake.calls.perception.length, 0);
+      const photo = await (await post(url, { image, mimeType: 'image/jpeg' })).json();
+      assert.equal(photo.engine, 'ai');
+      assert.equal(fake.calls.perception.length, 1);
+    },
+  );
+});
+test('the reasoning effort is configurable and defaults to low', async () => {
+  const efforts = [];
+  for (const [provider, reasoningEffort] of [
+    ['openrouter', undefined],
+    ['openrouter', 'medium'],
+    ['gemini', undefined],
+    ['gemini', 'high'],
+  ]) {
+    const fake = fakeProvider({ perceive: () => perception([quinoa]), provider });
+    await withServer(
+      { apiKey: 'test', provider, fetchImpl: fake.fetchImpl, reasoningEffort },
+      async (url) => {
+        assert.equal((await post(url, { image, mimeType: 'image/jpeg' })).status, 200);
+      },
+    );
+    const { body } = fake.calls.perception[0];
+    efforts.push(
+      provider === 'openrouter' ? body.reasoning.effort : body.generation_config.thinking_level,
+    );
+  }
+  assert.deepEqual(efforts, ['low', 'medium', 'low', 'high']);
+});
+test('a description sent while the AI is rate limited or busy is answered locally', async () => {
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  const fake = fakeProvider({ perceive: () => gate.then(() => perception([quinoa])) });
+  await withServer(
+    { apiKey: 'test', provider: 'openrouter', fetchImpl: fake.fetchImpl },
+    async (url) => {
+      // Two scans hold both slots; a typed meal does not wait for them.
+      const scans = [1, 2].map(() => post(url, { image, mimeType: 'image/jpeg' }));
+      while (fake.calls.perception.length < 2) await new Promise((r) => setTimeout(r, 5));
+      const busy = await post(url, { text: '1 cup cooked rice' });
+      assert.equal(busy.status, 200);
+      assert.deepEqual((({ engine, aiFailed }) => ({ engine, aiFailed }))(await busy.json()), {
+        engine: 'local',
+        aiFailed: true,
+      });
+      // A third photo still has to wait its turn.
+      assert.equal((await post(url, { image, mimeType: 'image/jpeg' })).status, 429);
+      release();
+      for (const scan of scans) assert.equal((await scan).status, 200);
+      // Past the scan rate limit (10 a minute) descriptions keep working; photos do not.
+      for (let i = 0; i < 8; i++) await post(url, { image, mimeType: 'image/jpeg' });
+      const limitedText = await post(url, { text: 'an apple' });
+      assert.equal(limitedText.status, 200);
+      assert.equal((await limitedText.json()).engine, 'local');
+      assert.equal((await post(url, { image, mimeType: 'image/jpeg' })).status, 429);
     },
   );
 });

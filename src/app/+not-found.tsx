@@ -2,7 +2,7 @@ import React from 'react';
 import { View } from 'react-native';
 import { router } from 'expo-router';
 import { Button, Type } from '../components/ui';
-import { Mascot } from '../components/Mascot';
+import { Wordmark } from '../components/Shell';
 import { colors as c } from '../lib/theme';
 
 export default function NotFound() {
@@ -17,18 +17,14 @@ export default function NotFound() {
         backgroundColor: c.bg,
       }}
     >
-      <Mascot size={100} />
+      <Wordmark size={40} />
       <Type kind="title" style={{ marginTop: 8 }}>
-        A little lost?
+        Nothing on this page
       </Type>
       <Type kind="small" style={{ textAlign: 'center' }}>
-        That page isn’t here. Your journal is, though.
+        That link doesn’t lead anywhere. Your journal is right where you left it.
       </Type>
-      <Button
-        label="Back to your happy little space"
-        onPress={() => router.replace('/')}
-        style={{ marginTop: 10 }}
-      />
+      <Button label="Back to Today" onPress={() => router.replace('/')} style={{ marginTop: 10 }} />
     </View>
   );
 }

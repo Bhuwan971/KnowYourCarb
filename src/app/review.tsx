@@ -1,11 +1,10 @@
 import React from 'react';
 import { View } from 'react-native';
 import { router } from 'expo-router';
-import { Camera } from 'lucide-react-native';
 import { useApp } from '../state/AppProvider';
 import { MealEditor } from '../components/MealEditor';
 import { Button, Type } from '../components/ui';
-import { Mascot } from '../components/Mascot';
+import { Wordmark } from '../components/Shell';
 import { colors as c } from '../lib/theme';
 
 export default function ReviewScreen() {
@@ -22,16 +21,15 @@ export default function ReviewScreen() {
           backgroundColor: c.bg,
         }}
       >
-        <Mascot size={96} />
+        <Wordmark size={40} />
         <Type kind="title" style={{ textAlign: 'center', marginTop: 8 }}>
-          A fresh little snap?
+          Nothing to review
         </Type>
         <Type kind="small" style={{ textAlign: 'center', maxWidth: 300 }}>
-          Your unsaved snap is no longer here. Let’s take another.
+          That unsaved meal is no longer here. Start a new one from Today.
         </Type>
         <Button
-          label="Back to camera"
-          icon={Camera}
+          label="Back to Today"
           onPress={() => router.replace('/')}
           style={{ marginTop: 10 }}
         />

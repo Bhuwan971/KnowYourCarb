@@ -12,7 +12,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Wand2, X } from 'lucide-react-native';
 import { newMeal } from '../lib/model';
 import { analysisUrl } from '../lib/analysis';
-import { colors as c, fonts as f, radius, shadow } from '../lib/theme';
+import { colors as c, fonts as f, noOutline, radius } from '../lib/theme';
 import { Button, IconButton, Type } from '../components/ui';
 import { PressableScale } from '../components/PressableScale';
 import { useApp } from '../state/AppProvider';
@@ -42,7 +42,9 @@ export default function DescribeScreen() {
       >
         <View style={s.top}>
           <IconButton label="Close" icon={X} onPress={close} />
-          <Type kind="heading">Describe it</Type>
+          <Type kind="eyebrow" style={{ fontSize: 11.5 }}>
+            Describe a meal
+          </Type>
           <View style={{ width: 44 }} />
         </View>
         <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
@@ -66,7 +68,7 @@ export default function DescribeScreen() {
             maxLength={600}
             multiline
             autoFocus
-            style={[s.input, focused && { borderColor: c.purple }]}
+            style={[s.input, focused && { borderColor: c.pine }]}
           />
           <View style={{ gap: 10 }}>
             <Type kind="eyebrow" style={{ color: c.muted }}>
@@ -83,7 +85,7 @@ export default function DescribeScreen() {
                     setText(example);
                   }}
                   style={s.example}
-                  hoverStyle={{ backgroundColor: c.lavender }}
+                  hoverStyle={{ backgroundColor: c.sage }}
                 >
                   <Type style={{ fontSize: 13, lineHeight: 18, fontFamily: f.medium }}>
                     {example}
@@ -122,23 +124,20 @@ const s = StyleSheet.create({
   input: {
     minHeight: 140,
     borderRadius: radius.lg,
-    borderWidth: 1.5,
-    borderColor: 'transparent',
-    backgroundColor: c.white,
+    backgroundColor: c.surface,
     padding: 18,
     fontFamily: f.medium,
     fontSize: 17,
     lineHeight: 24,
     color: c.ink,
     textAlignVertical: 'top',
-    ...shadow.card,
+    ...noOutline,
   },
   example: {
-    backgroundColor: c.white,
+    backgroundColor: c.surface,
     borderRadius: radius.pill,
     paddingHorizontal: 14,
     paddingVertical: 10,
     maxWidth: '100%',
-    ...shadow.soft,
   },
 });

@@ -1,12 +1,17 @@
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { estimate, validateInput } from './analysis.mjs';
+import { describeMeal } from './describe.mjs';
 import { serviceRuntime } from './runtime.mjs';
 import { analysisConfig } from './config.mjs';
 import { foodCount, getFood, searchFoods } from './foods.mjs';
 import { lookupBarcode, searchBranded } from './sources.mjs';
 const MAX_BODY = 6_100_000;
-function readJson(req, uploadTimeoutMs) {
+// A typed description is at most 600 characters plus a 300 character note.
+const MAX_TEXT_BODY = 8192;
+const NOT_CONNECTED =
+  'AI estimates aren’t connected yet. Once connected, a snap automatically fills in calories and carbs. You can enter them yourself for now.';
+function readJson(req, uploadTimeoutMs, maxBody = MAX_BODY) {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
@@ -24,7 +29,7 @@ function readJson(req, uploadTimeoutMs) {
     req.on('data', (chunk) => {
       if (failed) return;
       size += chunk.length;
-      if (size > MAX_BODY) {
+      if (size > maxBody) {
         failed = true;
         clear();
         chunks.length = 0;
@@ -57,6 +62,8 @@ export function createApp({
   model = analysisConfig().model,
   matchModel = analysisConfig().matchModel,
   usdaKey = analysisConfig().usdaKey,
+  reasoningEffort = analysisConfig().reasoningEffort,
+  textEngine = analysisConfig().textEngine,
   origins = (process.env.ALLOWED_ORIGINS || 'http://localhost:8081,http://127.0.0.1:8081').split(
     ',',
   ),
@@ -111,6 +118,8 @@ export function createApp({
         provider,
         foods: foodCount(),
         branded: Boolean(usdaKey),
+        // Typed meal descriptions are answered by the local USDA engine even without an AI key.
+        describe: true,
       });
       return;
     }
@@ -171,18 +180,64 @@ export function createApp({
       send(404, { error: 'Not found.' });
       return;
     }
+    const isJson = req.headers['content-type']?.startsWith('application/json');
+    // A typed description is a small JSON body; photos are far larger. Read small bodies up
+    // front, because a description can be answered locally: no model, no paid call, a few
+    // milliseconds. Local answers have their own generous rate limit and never take one of the
+    // two scan slots.
+    let body;
+    if (isJson && Number(req.headers['content-length']) <= MAX_TEXT_BODY) {
+      try {
+        body = await readJson(req, uploadTimeoutMs, MAX_TEXT_BODY);
+      } catch (error) {
+        return send(error.status || 400, { error: error.message });
+      }
+    }
+    const typed = body?.image === undefined && typeof body?.text === 'string';
+    // Answer in place of a configured AI that is busy or failed. Returns false when the local
+    // engine cannot answer either, so the caller reports its own error.
+    const describeInstead = (text) => {
+      if (limited('describe', 60)) return false;
+      try {
+        send(200, { ...describeMeal(text), engine: 'local', aiFailed: true });
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    if (typed && (!apiKey || textEngine === 'local')) {
+      if (limited('describe', 60))
+        return send(429, { error: 'A few too many at once. Please wait a minute.' });
+      try {
+        const input = validateInput(body);
+        return send(200, { ...describeMeal(input.text), engine: 'local' });
+      } catch (error) {
+        return send(error.status || 500, {
+          error: error.status ? error.message : 'That description couldn’t be read.',
+        });
+      }
+    }
+    // With an AI key a description goes to the model. When the model is rate limited, busy or
+    // fails, the local engine answers instead (marked aiFailed) rather than leaving nothing.
+    const fallbackText = () => {
+      if (!typed) return null;
+      try {
+        return validateInput(body).text;
+      } catch {
+        return null;
+      }
+    };
     if (limited('analyze', 10)) {
+      const text = fallbackText();
+      if (text && describeInstead(text)) return;
       send(429, { error: 'A few too many snaps at once. Please wait a minute.' });
       return;
     }
     if (!apiKey) {
-      send(503, {
-        error:
-          'AI estimates aren’t connected yet. Once connected, a snap automatically fills in calories and carbs. You can enter them yourself for now.',
-      });
+      send(503, { error: NOT_CONNECTED });
       return;
     }
-    if (!req.headers['content-type']?.startsWith('application/json')) {
+    if (!isJson) {
       send(415, { error: 'Use a JSON photo request.' });
       return;
     }
@@ -193,6 +248,8 @@ export function createApp({
     }
     // Bound total uploads and paid scans, including clients using different addresses.
     if (activeScans >= 2) {
+      const text = fallbackText();
+      if (text && describeInstead(text)) return;
       res.setHeader('Retry-After', '5');
       return send(429, { error: 'Two scans are already running. Please try again shortly.' });
     }
@@ -202,22 +259,24 @@ export function createApp({
       if (!res.writableEnded) controller.abort();
     };
     res.on('close', cancel);
+    let input;
     try {
-      const body = await readJson(req, uploadTimeoutMs);
-      const input = validateInput(body);
-      send(
-        200,
-        await estimate(input, {
-          provider,
-          apiKey,
-          model,
-          matchModel,
-          fetchImpl,
-          timeoutMs,
-          signal: controller.signal,
-        }),
-      );
+      input = validateInput(body ?? (await readJson(req, uploadTimeoutMs)));
+      const result = await estimate(input, {
+        provider,
+        apiKey,
+        model,
+        matchModel,
+        reasoningEffort,
+        fetchImpl,
+        timeoutMs,
+        signal: controller.signal,
+      });
+      send(200, { ...result, engine: 'ai', unmatched: [] });
     } catch (error) {
+      // A description the AI could not handle (outage, timeout, unusable answer) is still
+      // answerable from the USDA database, unless the client has gone away.
+      if (input?.text && !controller.signal.aborted && describeInstead(input.text)) return;
       // Never log photographs, keys, or upstream response bodies.
       const timedOut = error.name === 'TimeoutError' || error.name === 'AbortError';
       send(error.status || (timedOut ? 504 : 502), {
@@ -256,7 +315,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   });
   server.listen(port, host, () =>
     console.log(
-      `Carbsy local photo service: http://localhost:${port}\nPhoto estimates: ${analysisConfig().apiKey ? `configured (${analysisConfig().provider})` : 'not configured (manual journal works)'}`,
+      `Carbsy local photo service: http://localhost:${port}\nPhoto estimates: ${analysisConfig().apiKey ? `configured (${analysisConfig().provider})` : 'not configured (typed descriptions use the local USDA engine; photos need an AI key)'}`,
     ),
   );
   const stop = () => {

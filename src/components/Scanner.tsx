@@ -21,7 +21,7 @@ export function Scanner({ photo, prompt }: { photo?: string; prompt?: string }) 
         </View>
       )}
       <View accessibilityRole="progressbar" accessibilityLabel="Analyzing meal" style={s.status}>
-        <ActivityIndicator color={c.purple} />
+        <ActivityIndicator color={c.pine} />
         <Type kind="heading">{prompt ? 'Working it out…' : 'Reading your plate…'}</Type>
       </View>
       <Type kind="small" style={{ textAlign: 'center' }}>
